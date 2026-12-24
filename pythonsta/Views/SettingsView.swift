@@ -8,12 +8,8 @@
 //    Real:        Account info display (from AppState.userProfile)
 //                 Daily goal display (hardcoded 10 questions)
 //                 DEBUG reset progress (calls AppState.resetAllProgress())
-//    Placeholder: Notifications toggle — no OS permission request, no scheduling
-//                 Sound effects toggle — no AVAudioPlayer wiring
-//                 Haptics toggle      — no UIImpactFeedbackGenerator wiring
-//                 Restore Purchases   — no StoreKit, no-op button
-//                 Terms of Use        — no URL, no-op button
-//                 Privacy Policy      — no URL, no-op button
+//    1.0 申請準備で、動かない仮の項目（通知・効果音・触覚・購入を復元）は外した。
+//    利用規約・プライバシーポリシーは GiveTeX のページを開く。
 //
 
 import SwiftUI
@@ -23,10 +19,11 @@ import SwiftUI
 struct SettingsView: View {
     @EnvironmentObject var appState: AppState
 
-    // Placeholder toggles — not persisted; wired to real implementations later.
-    @State private var notificationsOn = false
-    @State private var soundOn         = true
-    @State private var hapticsOn       = true
+    @Environment(\.openURL) private var openURL
+
+    // GiveTeX 上のアプリページ（公開前に本人確認が必要）
+    private static let termsURL   = URL(string: "https://www.givetex.org/apps/pythonsta/support/")!
+    private static let privacyURL = URL(string: "https://www.givetex.org/apps/pythonsta/privacy/")!
 
     @State private var showResetAlert  = false
 
@@ -77,63 +74,6 @@ struct SettingsView: View {
                                 label: "1日の目標",
                                 value: "\(appState.progress.dailyGoal)問"
                             )
-                            SettingsDivider()
-                            SettingsToggleRow(
-                                icon: "bell.fill",
-                                iconColor: Color(hex: "#FF8C42"),
-                                label: "通知",
-                                note: "近日対応",
-                                isOn: $notificationsOn
-                            )
-                        }
-                    }
-                    .padding(.horizontal, 20)
-
-                    // ── App ──────────────────────────────────────────────
-                    SettingsSectionLabel(title: "アプリ")
-                        .padding(.horizontal, 20)
-
-                    FloatingCard {
-                        VStack(spacing: 0) {
-                            SettingsToggleRow(
-                                icon: "speaker.wave.2.fill",
-                                iconColor: .appTeal,
-                                label: "効果音",
-                                note: "近日対応",
-                                isOn: $soundOn
-                            )
-                            SettingsDivider()
-                            SettingsToggleRow(
-                                icon: "iphone.radiowaves.left.and.right",
-                                iconColor: .primaryPurple,
-                                label: "触覚フィードバック",
-                                note: "近日対応",
-                                isOn: $hapticsOn
-                            )
-                        }
-                    }
-                    .padding(.horizontal, 20)
-
-                    // ── Premium ──────────────────────────────────────────
-                    SettingsSectionLabel(title: "プレミアム")
-                        .padding(.horizontal, 20)
-
-                    FloatingCard {
-                        VStack(spacing: 0) {
-                            SettingsInfoRow(
-                                icon: "crown.fill",
-                                iconColor: .warmYellow,
-                                label: "プラン",
-                                value: "Free"
-                            )
-                            SettingsDivider()
-                            SettingsActionRow(
-                                icon: "arrow.clockwise",
-                                iconColor: .textGray,
-                                label: "購入を復元",
-                                note: "近日対応",
-                                action: { }
-                            )
                         }
                     }
                     .padding(.horizontal, 20)
@@ -163,14 +103,14 @@ struct SettingsView: View {
                                 icon: "doc.text.fill",
                                 iconColor: .textGray,
                                 label: "利用規約",
-                                action: { }
+                                action: { openURL(Self.termsURL) }
                             )
                             SettingsDivider()
                             SettingsActionRow(
                                 icon: "hand.raised.fill",
                                 iconColor: .textGray,
                                 label: "プライバシーポリシー",
-                                action: { }
+                                action: { openURL(Self.privacyURL) }
                             )
                         }
                     }
