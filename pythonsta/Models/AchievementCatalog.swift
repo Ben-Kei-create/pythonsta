@@ -13,7 +13,8 @@
 //    ID 4 (変数マスター)     : completedLessons >= 2  (order 1 = 変数 done)
 //    ID 7 (条件分岐の達人)   : completedLessons >= 4  (order 3 = if文 done)
 //    ID 8 (ループ職人)       : completedLessons >= 5  (order 4 = for文 done)
-//    ID 6, 10               : always false — future lessons / tracking not yet built
+//    ID 6 (関数マスター)     : completedLessons >= 6  (order 5 = 関数 done)
+//    ID 10                  : always false — tracking not yet built
 //    ID 12 (3日連続達成)     : currentStreak >= 3
 //    ID 13 (今日の目標達成)  : dailyCompletedQuestions >= dailyGoal (checked after lesson)
 //
@@ -69,11 +70,10 @@ enum AchievementCatalog {
               category: "連続",
               condition: { p, _ in p.currentStreak >= 30 }),
 
-        // Future lesson — condition will be updated when the lesson is added to seed data.
         .init(id: 6, title: "関数マスター",    subtitle: "関数章完了",
               description: "関数レッスンをすべて完了した",
               category: "学習",
-              condition: { _, _ in false }),
+              condition: { p, _ in p.completedLessons >= 6 }),
 
         .init(id: 7, title: "条件分岐の達人",  subtitle: "if文完了",
               description: "if文レッスンをすべて完了した",

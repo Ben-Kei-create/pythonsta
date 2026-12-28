@@ -27,7 +27,7 @@ struct ResultView: View {
                 VStack(spacing: 24) {
                     Spacer().frame(height: 8)
 
-                    PlaceholderArtworkView(label: "[Achievement Artwork]", height: 200)
+                    ResultHeroBadge(accuracy: result.accuracyPercent)
                         .appear(appeared, scale: true, delay: 0.10)
 
                     SuccessHeaderView(result: result, animateXP: animateXP)
@@ -56,7 +56,8 @@ struct ResultView: View {
                         .appear(appeared, delay: 0.72)
 
                     ResultCTAView(
-                        onNext:  { appState.navigate(to: .home) },
+                        nextTitle: nextCTATitle,
+                        onNext: handleNext,
                         onLater: { appState.navigate(to: .home) }
                     )
                     .appear(appeared, delay: 0.80)
@@ -64,15 +65,56 @@ struct ResultView: View {
                     Spacer().frame(height: 40)
                 }
                 .padding(.horizontal, 20)
+                .readableWidth()
             }
         }
         .onAppear {
             appeared = true
+            AppHaptics.success()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
                 withAnimation(.spring(response: 0.5, dampingFraction: 0.65)) { animateXP    = true }
                 withAnimation(.easeOut(duration: 1.0))                        { animateLevel = true }
             }
         }
+    }
+
+    private var nextCTATitle: String {
+        if appState.lastSessionKind == .lesson, appState.nextLesson != nil {
+            return "次のレッスンへ"
+        }
+        return "ホームへ戻る"
+    }
+
+    private func handleNext() {
+        if appState.lastSessionKind == .lesson {
+            appState.startNextLessonIfAvailable()
+        } else {
+            appState.navigate(to: .home)
+        }
+    }
+}
+
+private struct ResultHeroBadge: View {
+    let accuracy: Int
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(Color.white.opacity(0.22))
+                .frame(width: 168, height: 168)
+            ProgressRing(
+                value: Double(accuracy) / 100.0,
+                lineWidth: 12,
+                tint: .white,
+                track: Color.white.opacity(0.28),
+                label: "\(accuracy)%",
+                caption: "正答率",
+                labelColor: .white,
+                captionColor: Color.white.opacity(0.85)
+            )
+            .frame(width: 148, height: 148)
+        }
+        .padding(.top, 8)
     }
 }
 
@@ -278,16 +320,11 @@ struct AchievementUnlockCardView: View {
     var body: some View {
         FloatingCard {
             HStack(spacing: 14) {
-                // Artwork placeholder
-                ZStack {
-                    RoundedRectangle(cornerRadius: 14)
-                        .fill(Color.warmYellow.opacity(0.14))
-                        .frame(width: 64, height: 64)
-                    Text("[Achievement\nArtwork]")
-                        .font(.system(size: 8, weight: .medium, design: .rounded))
-                        .foregroundColor(.textGray.opacity(0.45))
-                        .multilineTextAlignment(.center)
-                }
+                AchievementGlyph(
+                    id: AchievementCatalog.all.first(where: { $0.title == achievement.title })?.id ?? 11,
+                    earned: true,
+                    size: 64
+                )
 
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 5) {
@@ -395,16 +432,7 @@ private struct PyroEncouragementView: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            // Mascot placeholder
-            ZStack {
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(Color.white.opacity(0.20))
-                    .frame(width: 56, height: 56)
-                Text("[Pyro\nMascot]")
-                    .font(.system(size: 8, weight: .medium, design: .rounded))
-                    .foregroundColor(.white.opacity(0.65))
-                    .multilineTextAlignment(.center)
-            }
+            MascotBadge(size: 56, fill: Color.white.opacity(0.20), symbolColor: .white)
 
             VStack(alignment: .leading, spacing: 3) {
                 Text("その調子！")
@@ -428,13 +456,14 @@ private struct PyroEncouragementView: View {
 // MARK: - CTA
 
 private struct ResultCTAView: View {
+    let nextTitle: String
     let onNext:  () -> Void
     let onLater: () -> Void
 
     var body: some View {
         VStack(spacing: 14) {
             Button(action: onNext) {
-                Text("次のレッスンへ")
+                Text(nextTitle)
                     .font(.system(size: 17, weight: .bold, design: .rounded))
                     .foregroundColor(.textDark)
                     .minimumScaleFactor(0.85)

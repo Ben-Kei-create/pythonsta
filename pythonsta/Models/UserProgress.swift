@@ -9,7 +9,7 @@ import Foundation
 
 // Plain value type holding all persisted user progress.
 // Owned by AppState; read/written by UserProgressStore.
-struct UserProgress {
+struct UserProgress: Codable, Equatable {
     var totalXP: Int = 0
     var gems: Int = 0
     var currentStreak: Int = 0
@@ -17,35 +17,19 @@ struct UserProgress {
     var currentLevel: Int = 1
     var levelCurrentXP: Int = 0
     var unlockedAchievementIDs: [Int] = []
-    // Number of questions answered today (resets on new calendar day).
-    // Soft target — no cap; users can learn beyond their goal.
     var dailyCompletedQuestions: Int = 0
-    var lastActiveDateString: String = ""   // "yyyy-MM-dd", locale-independent
+    var lastActiveDateString: String = ""
     var hearts: Int = 5
-    // User-chosen daily question target, set during onboarding. Min 5.
     var dailyGoal: Int = 10
-    // False on first install; set to true by AppState.completeOnboarding().
     var hasCompletedOnboarding: Bool = false
-    // Selected learning purpose from onboarding Step A. Empty string until onboarding completes.
     var learningPurpose: String = ""
-    // "yyyy-MM-dd" of the last day the daily-goal celebration was awarded.
-    // Empty until first time reached. Comparing against "today" lets the gate
-    // re-arm on a new calendar day with no separate reset bookkeeping needed.
     var dailyGoalCelebrationDateString: String = ""
-
-    // IDs of questions answered incorrectly, queued for future review.
-    // Appended (de-duplicated) by AppState.addQuestionToReview(); a question
-    // already in the queue is not re-added on a repeat miss. Review Mode
-    // itself is not implemented yet — this only persists the queue.
     var reviewQuestionIDs: [Int] = []
-
-    // IDs of questions the user has manually bookmarked to revisit later.
-    // Toggled (added/removed) by AppState.toggleQuestionBookmark(); independent
-    // of reviewQuestionIDs — bookmarking is a manual user choice, not a
-    // wrong-answer consequence, and does not affect the review queue.
     var bookmarkedQuestionIDs: [Int] = []
+    var displayName: String = "学習者"
+    var totalLearningSeconds: Int = 0
+    var savedAt: TimeInterval = 0
 
-    // XP threshold to advance from `level` to `level + 1`.
     static func levelMaxXP(for level: Int) -> Int { max(level, 1) * 100 }
 
     var currentLevelMaxXP: Int { UserProgress.levelMaxXP(for: currentLevel) }
@@ -56,6 +40,80 @@ struct UserProgress {
 
     var xpToNextLevel: Int { max(currentLevelMaxXP - levelCurrentXP, 0) }
 
-    // Default state for a brand-new user (all fields at their zero values).
+    var totalLearningMinutes: Int { totalLearningSeconds / 60 }
+
     static let newUser = UserProgress()
+
+    enum CodingKeys: String, CodingKey {
+        case totalXP, gems, currentStreak, completedLessons, currentLevel, levelCurrentXP
+        case unlockedAchievementIDs, dailyCompletedQuestions, lastActiveDateString, hearts
+        case dailyGoal, hasCompletedOnboarding, learningPurpose, dailyGoalCelebrationDateString
+        case reviewQuestionIDs, bookmarkedQuestionIDs, displayName, totalLearningSeconds, savedAt
+    }
+
+    init(
+        totalXP: Int = 0,
+        gems: Int = 0,
+        currentStreak: Int = 0,
+        completedLessons: Int = 0,
+        currentLevel: Int = 1,
+        levelCurrentXP: Int = 0,
+        unlockedAchievementIDs: [Int] = [],
+        dailyCompletedQuestions: Int = 0,
+        lastActiveDateString: String = "",
+        hearts: Int = 5,
+        dailyGoal: Int = 10,
+        hasCompletedOnboarding: Bool = false,
+        learningPurpose: String = "",
+        dailyGoalCelebrationDateString: String = "",
+        reviewQuestionIDs: [Int] = [],
+        bookmarkedQuestionIDs: [Int] = [],
+        displayName: String = "学習者",
+        totalLearningSeconds: Int = 0,
+        savedAt: TimeInterval = 0
+    ) {
+        self.totalXP = totalXP
+        self.gems = gems
+        self.currentStreak = currentStreak
+        self.completedLessons = completedLessons
+        self.currentLevel = currentLevel
+        self.levelCurrentXP = levelCurrentXP
+        self.unlockedAchievementIDs = unlockedAchievementIDs
+        self.dailyCompletedQuestions = dailyCompletedQuestions
+        self.lastActiveDateString = lastActiveDateString
+        self.hearts = hearts
+        self.dailyGoal = dailyGoal
+        self.hasCompletedOnboarding = hasCompletedOnboarding
+        self.learningPurpose = learningPurpose
+        self.dailyGoalCelebrationDateString = dailyGoalCelebrationDateString
+        self.reviewQuestionIDs = reviewQuestionIDs
+        self.bookmarkedQuestionIDs = bookmarkedQuestionIDs
+        self.displayName = displayName
+        self.totalLearningSeconds = totalLearningSeconds
+        self.savedAt = savedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        totalXP = try c.decodeIfPresent(Int.self, forKey: .totalXP) ?? 0
+        gems = try c.decodeIfPresent(Int.self, forKey: .gems) ?? 0
+        currentStreak = try c.decodeIfPresent(Int.self, forKey: .currentStreak) ?? 0
+        completedLessons = try c.decodeIfPresent(Int.self, forKey: .completedLessons) ?? 0
+        currentLevel = max(try c.decodeIfPresent(Int.self, forKey: .currentLevel) ?? 1, 1)
+        levelCurrentXP = try c.decodeIfPresent(Int.self, forKey: .levelCurrentXP) ?? 0
+        unlockedAchievementIDs = try c.decodeIfPresent([Int].self, forKey: .unlockedAchievementIDs) ?? []
+        dailyCompletedQuestions = try c.decodeIfPresent(Int.self, forKey: .dailyCompletedQuestions) ?? 0
+        lastActiveDateString = try c.decodeIfPresent(String.self, forKey: .lastActiveDateString) ?? ""
+        hearts = try c.decodeIfPresent(Int.self, forKey: .hearts) ?? 5
+        let goal = try c.decodeIfPresent(Int.self, forKey: .dailyGoal) ?? 10
+        dailyGoal = goal >= 5 ? goal : 10
+        hasCompletedOnboarding = try c.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding) ?? false
+        learningPurpose = try c.decodeIfPresent(String.self, forKey: .learningPurpose) ?? ""
+        dailyGoalCelebrationDateString = try c.decodeIfPresent(String.self, forKey: .dailyGoalCelebrationDateString) ?? ""
+        reviewQuestionIDs = try c.decodeIfPresent([Int].self, forKey: .reviewQuestionIDs) ?? []
+        bookmarkedQuestionIDs = try c.decodeIfPresent([Int].self, forKey: .bookmarkedQuestionIDs) ?? []
+        displayName = try c.decodeIfPresent(String.self, forKey: .displayName) ?? "学習者"
+        totalLearningSeconds = try c.decodeIfPresent(Int.self, forKey: .totalLearningSeconds) ?? 0
+        savedAt = try c.decodeIfPresent(TimeInterval.self, forKey: .savedAt) ?? 0
+    }
 }

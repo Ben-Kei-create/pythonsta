@@ -4,19 +4,24 @@
 //
 //  Created by 茂木史明 on 2026/06/05.
 //
+//  Local UserDefaults is the source of truth. When iCloud Key-Value Storage
+//  is available, the same snapshot is mirrored so progress can follow the
+//  signed-in Apple ID. Merge uses last-write-wins via `savedAt`.
+//
 
 import Foundation
 
-// Thin persistence layer: reads and writes UserProgress to UserDefaults.
-// All keys are namespaced under "progress." to avoid collisions.
 struct UserProgressStore {
     private let defaults: UserDefaults
+    private let cloud: NSUbiquitousKeyValueStore
 
-    init(defaults: UserDefaults = .standard) {
+    init(
+        defaults: UserDefaults = .standard,
+        cloud: NSUbiquitousKeyValueStore = .default
+    ) {
         self.defaults = defaults
+        self.cloud = cloud
     }
-
-    // MARK: - Keys
 
     private enum Key {
         static let hasData            = "progress.hasData"
@@ -27,9 +32,6 @@ struct UserProgressStore {
         static let currentLevel       = "progress.currentLevel"
         static let levelCurrentXP     = "progress.levelCurrentXP"
         static let achievementIDs     = "progress.achievementIDs"
-        // Key renamed from "progress.dailyLessons" when field was changed from
-        // lesson-session count to per-question count. Existing saved dailyLessons
-        // data is intentionally abandoned (dev-only; daily counter resets each day anyway).
         static let dailyQuestions     = "progress.dailyQuestions"
         static let lastActiveDate     = "progress.lastActiveDate"
         static let hearts             = "progress.hearts"
@@ -39,26 +41,81 @@ struct UserProgressStore {
         static let dailyGoalCelebrationDate = "progress.dailyGoalCelebrationDate"
         static let reviewQuestionIDs = "progress.reviewQuestionIDs"
         static let bookmarkedQuestionIDs = "progress.bookmarkedQuestionIDs"
+        static let displayName        = "progress.displayName"
+        static let totalLearningSeconds = "progress.totalLearningSeconds"
+        static let savedAt            = "progress.savedAt"
+        static let snapshot           = "progress.snapshot"
     }
 
-    // MARK: - Load
-
     func load() -> UserProgress {
-        // hasData acts as a first-launch sentinel.
-        // Without it, integer(forKey:) returns 0 for every unset field,
-        // making it impossible to distinguish "never saved" from "saved as 0".
-        guard defaults.bool(forKey: Key.hasData) else { return .newUser }
+        cloud.synchronize()
+        let local = loadLocal()
+        let remote = loadCloud()
 
-        // dailyGoal: integer(forKey:) returns 0 for unset keys (upgrade path).
-        //   0 is not a valid goal (min 5), so treat 0 as "not set yet" → default 10.
+        switch (local, remote) {
+        case (nil, nil):
+            return .newUser
+        case (let local?, nil):
+            return local
+        case (nil, let remote?):
+            persistLocal(remote)
+            return remote
+        case (let local?, let remote?):
+            if remote.savedAt > local.savedAt {
+                persistLocal(remote)
+                return remote
+            }
+            if local.savedAt > remote.savedAt {
+                persistCloud(local)
+            }
+            return local
+        }
+    }
+
+    func save(_ progress: UserProgress) {
+        var stamped = progress
+        stamped.savedAt = Date().timeIntervalSince1970
+        persistLocal(stamped)
+        persistCloud(stamped)
+    }
+
+    func applyRemoteSnapshotIfNewer(than current: UserProgress) -> UserProgress? {
+        guard let remote = loadCloud(), remote.savedAt > current.savedAt else { return nil }
+        persistLocal(remote)
+        return remote
+    }
+
+    #if DEBUG
+    func reset() {
+        [
+            Key.hasData, Key.totalXP, Key.gems, Key.currentStreak, Key.completedLessons,
+            Key.currentLevel, Key.levelCurrentXP, Key.achievementIDs, Key.dailyQuestions,
+            Key.lastActiveDate, Key.hearts, Key.dailyGoal,
+            Key.hasCompletedOnboarding, Key.learningPurpose,
+            Key.dailyGoalCelebrationDate, Key.reviewQuestionIDs,
+            Key.bookmarkedQuestionIDs, Key.displayName, Key.totalLearningSeconds,
+            Key.savedAt, Key.snapshot
+        ].forEach { defaults.removeObject(forKey: $0) }
+        cloud.removeObject(forKey: Key.snapshot)
+        cloud.synchronize()
+    }
+    #endif
+
+    // MARK: - Local
+
+    private func loadLocal() -> UserProgress? {
+        if let data = defaults.data(forKey: Key.snapshot),
+           let decoded = try? JSONDecoder().decode(UserProgress.self, from: data) {
+            return decoded
+        }
+
+        guard defaults.bool(forKey: Key.hasData) else { return nil }
+
         let savedGoal = defaults.integer(forKey: Key.dailyGoal)
-
-        // hasCompletedOnboarding: for existing users upgrading (hasData=true but key unset),
-        //   object(forKey:) returns nil → treat as onboarded so they skip onboarding.
         let onboardingKey = defaults.object(forKey: Key.hasCompletedOnboarding)
         let hasCompletedOnboarding = onboardingKey != nil
             ? defaults.bool(forKey: Key.hasCompletedOnboarding)
-            : true   // upgrade: existing user already has progress, skip onboarding
+            : true
 
         return UserProgress(
             totalXP:                defaults.integer(forKey: Key.totalXP),
@@ -76,13 +133,14 @@ struct UserProgressStore {
             learningPurpose:        defaults.string(forKey: Key.learningPurpose) ?? "",
             dailyGoalCelebrationDateString: defaults.string(forKey: Key.dailyGoalCelebrationDate) ?? "",
             reviewQuestionIDs: defaults.array(forKey: Key.reviewQuestionIDs) as? [Int] ?? [],
-            bookmarkedQuestionIDs: defaults.array(forKey: Key.bookmarkedQuestionIDs) as? [Int] ?? []
+            bookmarkedQuestionIDs: defaults.array(forKey: Key.bookmarkedQuestionIDs) as? [Int] ?? [],
+            displayName: defaults.string(forKey: Key.displayName) ?? "学習者",
+            totalLearningSeconds: defaults.integer(forKey: Key.totalLearningSeconds),
+            savedAt: defaults.double(forKey: Key.savedAt)
         )
     }
 
-    // MARK: - Save
-
-    func save(_ progress: UserProgress) {
+    private func persistLocal(_ progress: UserProgress) {
         defaults.set(true,                              forKey: Key.hasData)
         defaults.set(progress.totalXP,                 forKey: Key.totalXP)
         defaults.set(progress.gems,                    forKey: Key.gems)
@@ -100,21 +158,24 @@ struct UserProgressStore {
         defaults.set(progress.dailyGoalCelebrationDateString, forKey: Key.dailyGoalCelebrationDate)
         defaults.set(progress.reviewQuestionIDs,              forKey: Key.reviewQuestionIDs)
         defaults.set(progress.bookmarkedQuestionIDs,          forKey: Key.bookmarkedQuestionIDs)
+        defaults.set(progress.displayName,                    forKey: Key.displayName)
+        defaults.set(progress.totalLearningSeconds,           forKey: Key.totalLearningSeconds)
+        defaults.set(progress.savedAt,                        forKey: Key.savedAt)
+        if let data = try? JSONEncoder().encode(progress) {
+            defaults.set(data, forKey: Key.snapshot)
+        }
     }
 
-    // MARK: - Reset (development only)
+    // MARK: - iCloud KVS
 
-    // Wipes all saved progress. Only compiled into Debug builds.
-    // Call from the Xcode debugger console or a temporary debug menu:
-    //   UserProgressStore().reset()
-    #if DEBUG
-    func reset() {
-        [Key.hasData, Key.totalXP, Key.gems, Key.currentStreak, Key.completedLessons,
-         Key.currentLevel, Key.levelCurrentXP, Key.achievementIDs, Key.dailyQuestions,
-         Key.lastActiveDate, Key.hearts, Key.dailyGoal,
-         Key.hasCompletedOnboarding, Key.learningPurpose,
-         Key.dailyGoalCelebrationDate, Key.reviewQuestionIDs,
-         Key.bookmarkedQuestionIDs].forEach { defaults.removeObject(forKey: $0) }
+    private func loadCloud() -> UserProgress? {
+        guard let data = cloud.data(forKey: Key.snapshot) else { return nil }
+        return try? JSONDecoder().decode(UserProgress.self, from: data)
     }
-    #endif
+
+    private func persistCloud(_ progress: UserProgress) {
+        guard let data = try? JSONEncoder().encode(progress) else { return }
+        cloud.set(data, forKey: Key.snapshot)
+        cloud.synchronize()
+    }
 }

@@ -8,9 +8,12 @@
 import SwiftUI
 import Combine
 
-
 enum Screen {
     case splash, welcome, onboarding, home, lesson, result, profile, ranking, collection, shop, settings, review, bookmarks
+}
+
+enum CompletedSessionKind {
+    case lesson, review, bookmark
 }
 
 final class AppState: ObservableObject {
@@ -18,18 +21,18 @@ final class AppState: ObservableObject {
     @Published var currentResult: LessonResult = .preview
     @Published var currentLesson: Lesson = LessonDataSource.defaultLesson
     @Published private(set) var progress: UserProgress
+    @Published private(set) var lastSessionKind: CompletedSessionKind = .lesson
 
-    // Tracks the screen to return to when ShopView's back button is tapped.
-    // .lesson is excluded: navigating away from an active lesson abandons it,
-    // so the shop back button should return to .home rather than a stale session.
     private(set) var previousScreen: Screen = .home
 
     private let store = UserProgressStore()
+    private var cloudObserver: NSObjectProtocol?
 
     init() {
         let saved = store.load()
         self.progress = saved
         checkStreakOnLaunch()
+        observeCloudChanges()
     }
 
     // MARK: - Navigation
@@ -46,12 +49,20 @@ final class AppState: ObservableObject {
         navigate(to: .lesson)
     }
 
-    // Routes from WelcomeView: first-time users go to Onboarding, returning users to Home.
+    func startNextLessonIfAvailable() {
+        lastSessionKind = .lesson
+        let nextOrder = progress.completedLessons
+        if let lesson = LessonDataSource.allLessons.first(where: { $0.order == nextOrder }) {
+            startLesson(lesson)
+        } else {
+            navigate(to: .home)
+        }
+    }
+
     func navigateAfterWelcome() {
         navigate(to: progress.hasCompletedOnboarding ? .home : .onboarding)
     }
 
-    // Called by OnboardingView on completion. Persists purpose + goal and marks onboarding done.
     func completeOnboarding(learningPurpose: String, dailyGoal: Int = 10) {
         progress.learningPurpose = learningPurpose
         progress.dailyGoal = max(5, dailyGoal)
@@ -60,24 +71,28 @@ final class AppState: ObservableObject {
         navigate(to: .home)
     }
 
+    func updateDailyGoal(_ goal: Int) {
+        progress.dailyGoal = max(5, min(goal, 30))
+        save()
+    }
+
+    func updateDisplayName(_ name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        progress.displayName = trimmed.isEmpty ? "学習者" : String(trimmed.prefix(20))
+        save()
+    }
+
     // MARK: - Lesson completion
 
-    // Batch-updates all progress from a completed lesson in one save.
-    // `result` carries real session data (XP, gems, accuracy, combo, elapsed time)
-    // built by LessonView.buildResult() after all questions are answered.
     func completeLesson(result: LessonResult) {
         progress.totalXP += result.xpEarned
         progress.levelCurrentXP += result.xpEarned
         applyLevelUps()
         progress.gems = max(0, progress.gems + result.gemsEarned)
         progress.completedLessons += 1
-        // Credit the exact number of questions answered in this lesson toward the daily goal.
+        progress.totalLearningSeconds += max(result.elapsedSeconds, 0)
         recordActivity(questionCount: currentLesson.questions.count)
 
-        // Daily goal celebration — fires once per calendar day, the first time
-        // dailyCompletedQuestions reaches dailyGoal. Comparing the stored date
-        // string to "today" re-arms the gate on a new day with no extra reset logic.
-        // The goal is a soft target: hitting it neither caps nor blocks further activity.
         var celebration: LessonResult.DailyGoalCelebration? = nil
         let today = isoDate(Date())
         if progress.dailyGoal > 0,
@@ -93,8 +108,6 @@ final class AppState: ObservableObject {
             celebration = .init(bonusXP: bonusXP, bonusGems: bonusGems)
         }
 
-        // Check and batch-unlock achievements with fully updated progress.
-        // Appended directly here so the single save() below persists everything atomically.
         let newIDs = AchievementCatalog.newlyUnlocked(progress: progress, result: result)
         for id in newIDs where !progress.unlockedAchievementIDs.contains(id) {
             progress.unlockedAchievementIDs.append(id)
@@ -102,25 +115,55 @@ final class AppState: ObservableObject {
 
         save()
 
-        // Attach the first newly-unlocked achievement and any daily-goal celebration
-        // to the result for ResultView display.
         let enrichedResult = newIDs
             .compactMap { AchievementCatalog.definition(for: $0) }
             .first
             .map { def in
                 result.with(unlockedAchievement: .init(title: def.title, description: def.description))
             } ?? result
-        let finalResult = enrichedResult.with(dailyGoalCelebration: celebration)
+        let leveled = enrichedResult.withLevel(
+            currentLevel: progress.currentLevel,
+            currentXP: progress.levelCurrentXP,
+            levelMaxXP: progress.currentLevelMaxXP
+        )
+        let finalResult = leveled.with(dailyGoalCelebration: celebration)
 
-        // Ad display trigger — fires only here (post-lesson, pre-ResultView),
-        // never mid-lesson. Readiness, frequency cap, and premium gating are
-        // all the AdManager's responsibility; this call site stays a one-liner.
         AdManager.shared.showInterstitialIfReady(reason: .lessonCompletion)
 
+        lastSessionKind = .lesson
         currentResult = finalResult
         withAnimation(.easeInOut(duration: 0.3)) {
             currentScreen = .result
         }
+    }
+
+    func finishReviewSession(result: LessonResult, earnedXP: Int) {
+        if earnedXP > 0 {
+            progress.totalXP += earnedXP
+            progress.levelCurrentXP += earnedXP
+            applyLevelUps()
+        }
+        progress.totalLearningSeconds += max(result.elapsedSeconds, 0)
+        save()
+        lastSessionKind = .review
+        currentResult = result.withLevel(
+            currentLevel: progress.currentLevel,
+            currentXP: progress.levelCurrentXP,
+            levelMaxXP: progress.currentLevelMaxXP
+        )
+        navigate(to: .result)
+    }
+
+    func finishBookmarkSession(result: LessonResult) {
+        progress.totalLearningSeconds += max(result.elapsedSeconds, 0)
+        save()
+        lastSessionKind = .bookmark
+        currentResult = result.withLevel(
+            currentLevel: progress.currentLevel,
+            currentXP: progress.levelCurrentXP,
+            levelMaxXP: progress.currentLevelMaxXP
+        )
+        navigate(to: .result)
     }
 
     // MARK: - Individual mutations (each saves immediately)
@@ -137,36 +180,22 @@ final class AppState: ObservableObject {
         save()
     }
 
-    // Queues a missed question for later review. De-duplicates by ID so a
-    // question already queued isn't appended again on a repeat miss.
-    // Called by LessonView immediately when an answer is marked incorrect —
-    // never for correct answers.
     func addQuestionToReview(_ questionID: Int) {
         guard !progress.reviewQuestionIDs.contains(questionID) else { return }
         progress.reviewQuestionIDs.append(questionID)
         save()
     }
 
-    // Routes to Review Mode. ReviewView snapshots the current queue itself
-    // (via ContentView's construction) so removals mid-session don't reshuffle
-    // the in-progress question list.
     func startReview() {
         navigate(to: .review)
     }
 
-    // Removes a question from the review queue once answered correctly in
-    // Review Mode — persisted immediately so the queue stays accurate even
-    // if the app closes mid-session. Wrong answers leave the queue untouched.
     func removeQuestionFromReview(_ questionID: Int) {
         guard let index = progress.reviewQuestionIDs.firstIndex(of: questionID) else { return }
         progress.reviewQuestionIDs.remove(at: index)
         save()
     }
 
-    // Manually toggles a question's bookmark state — independent of the
-    // review queue (bookmarking is a deliberate user choice, not a
-    // wrong-answer consequence). Persisted immediately; does not touch XP,
-    // gems, hearts, streak, daily goal, or reviewQuestionIDs.
     func toggleQuestionBookmark(_ questionID: Int) {
         if let index = progress.bookmarkedQuestionIDs.firstIndex(of: questionID) {
             progress.bookmarkedQuestionIDs.remove(at: index)
@@ -180,10 +209,6 @@ final class AppState: ObservableObject {
         progress.bookmarkedQuestionIDs.contains(questionID)
     }
 
-    // Routes to Bookmark Mode. BookmarkView snapshots the current bookmark
-    // list itself (via ContentView's construction) so unbookmarking
-    // mid-session doesn't reshuffle the in-progress question list — mirrors
-    // startReview()/ReviewView's snapshotting pattern.
     func startBookmarkPractice() {
         navigate(to: .bookmarks)
     }
@@ -200,21 +225,16 @@ final class AppState: ObservableObject {
         save()
     }
 
-    // Restores `count` hearts, capped at the maximum of 5.
-    // Use for single-heart restorations (ad reward, gem purchase, etc.).
     func restoreHeart(_ count: Int = 1) {
         progress.hearts = min(5, progress.hearts + max(count, 0))
         save()
     }
 
-    // Refills all hearts to 5. Use for full-refill purchases.
     func resetHearts() {
         progress.hearts = 5
         save()
     }
 
-    // Deducts `amount` gems if the user has enough. Returns true on success.
-    // Use for gem-gated actions (e.g. heart recovery from NoHeartsSheet).
     @discardableResult
     func spendGems(_ amount: Int) -> Bool {
         guard progress.gems >= amount else { return false }
@@ -223,9 +243,6 @@ final class AppState: ObservableObject {
         return true
     }
 
-    // Exposed for external callers (e.g. a future daily-login bonus screen).
-    // Passes 0 questions — records activity for streak purposes without crediting
-    // questions toward the daily goal (no questions were actually answered).
     func updateStreakIfNeeded() {
         recordActivity(questionCount: 0)
         save()
@@ -234,8 +251,6 @@ final class AppState: ObservableObject {
     // MARK: - Debug utilities
 
     #if DEBUG
-    // Wipes all persisted data and restarts from the welcome screen.
-    // Exposed only in debug builds via the Developer section of SettingsView.
     func resetAllProgress() {
         store.reset()
         progress = .newUser
@@ -247,30 +262,42 @@ final class AppState: ObservableObject {
 
     // MARK: - Computed UserProfile
 
-    // Bridges persisted UserProgress into the UserProfile shape that ProfileView expects.
-    // displayName / username remain hardcoded until an auth system is added.
-    // totalLearningMinutes (0) is mock until in-lesson time tracking is added.
     var userProfile: UserProfile {
         UserProfile(
-            displayName: "茂木史明",
-            username: "@fumiaki_dev",
+            displayName: progress.displayName,
+            username: "この端末の学習記録",
             level: progress.currentLevel,
             totalXP: progress.totalXP,
             levelCurrentXP: progress.levelCurrentXP,
             levelMaxXP: progress.currentLevelMaxXP,
             currentStreak: progress.currentStreak,
             gems: progress.gems,
-            totalLearningMinutes: 0,
+            totalLearningMinutes: progress.totalLearningMinutes,
             completedLessons: progress.completedLessons,
             totalLessons: LessonDataSource.totalLessonCount,
             achievements: AchievementCatalog.profileAchievements(unlockedIDs: progress.unlockedAchievementIDs)
         )
     }
 
+    var nextLesson: Lesson? {
+        LessonDataSource.allLessons.first { $0.order == progress.completedLessons }
+    }
+
     // MARK: - Private
 
-    // On launch: reset daily counter and streak if the user missed days.
-    // Does NOT advance the streak — that only happens on lesson completion.
+    private func observeCloudChanges() {
+        cloudObserver = NotificationCenter.default.addObserver(
+            forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification,
+            object: NSUbiquitousKeyValueStore.default,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self else { return }
+            if let remote = self.store.applyRemoteSnapshotIfNewer(than: self.progress) {
+                self.progress = remote
+            }
+        }
+    }
+
     private func checkStreakOnLaunch() {
         guard !progress.lastActiveDateString.isEmpty else { return }
         let today = isoDate(Date())
@@ -292,11 +319,6 @@ final class AppState: ObservableObject {
         if dirty { save() }
     }
 
-    // Updates streak and daily question count on lesson completion.
-    // questionCount: number of questions answered in the completed lesson.
-    //   Pass 0 for non-lesson activity (daily-login streak update, etc.).
-    // Daily goal is a soft target; dailyCompletedQuestions accumulates indefinitely
-    // with no cap — extra questions beyond the goal still count.
     private func recordActivity(questionCount: Int) {
         let today = isoDate(Date())
 
@@ -309,7 +331,6 @@ final class AppState: ObservableObject {
         if progress.lastActiveDateString == yesterday {
             progress.currentStreak += 1
         } else {
-            // First lesson ever, or gap of 2+ days (streak already reset by checkStreakOnLaunch)
             progress.currentStreak = 1
         }
 
@@ -333,5 +354,6 @@ final class AppState: ObservableObject {
 
     private func save() {
         store.save(progress)
+        progress.savedAt = Date().timeIntervalSince1970
     }
 }

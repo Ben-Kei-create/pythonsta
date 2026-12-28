@@ -36,13 +36,7 @@ struct SplashView: View {
 
             VStack(spacing: 14) {
                 // Snake badge
-                ZStack {
-                    Circle()
-                        .fill(Color.white.opacity(0.14))
-                        .frame(width: 88, height: 88)
-                    Text("🐍")
-                        .font(.system(size: 46))
-                }
+                MascotBadge(size: 88, fill: Color.white.opacity(0.14), symbolColor: .pythonLime)
                 .scaleEffect(logoScale)
                 .opacity(logoVisible ? 1 : 0)
 

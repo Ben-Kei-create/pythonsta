@@ -1,27 +1,61 @@
-# Pythonsta（Python 学習） — 申請前チェック
+# PythonSta — App Store 申請手順
 
-状態: 申請直前の準備まで（2026-12-24, Claude）。**このブランチはまだXcodeでビルドしていません。**
+状態: UI/UX 品質向上と申請メタデータ整備まで完了。**この Linux 環境では Xcode ビルドをしていません。** Mac で最終確認してください。
 
-## このブランチで直したこと
-- 設定画面の、押しても何も起きない仮の項目（通知・効果音・触覚フィードバックのスイッチ、「購入を復元」）を削除（審査2.1対策）
-- 利用規約・プライバシーポリシーのボタンが空だったので、GiveTeX の /apps/pythonsta/support/ と /privacy/ を開くように（ページは確認後に公開）
-- 仮アプリアイコン（1024px）と PrivacyInfo.xcprivacy（UserDefaults 利用の申告つき）を追加
-- 表示名 Pythonsta・カテゴリ教育・暗号化申告 NO を追加
-- 広告は中身が空のスタブなので 1.0 では広告なし
+ブランチ: `cursor/app-store-quality-up-5abf`  
+メタデータ: `AppStore_Metadata.md`
 
-## Xcodeでのビルド手順
-1. `git clone https://github.com/Ben-Kei-create/pythonsta.git && cd pythonsta && git checkout claude/submission-prep`（既にあるなら `git fetch && git checkout claude/submission-prep`）
-2. Xcodeで直接開けます（XcodeGen不要）
-3. `open pythonsta.xcodeproj` → 実機かシミュレータで起動確認
-4. 確認点：
-- レッスン・問題・ハート・ジェムのショップ
-- 設定画面に残った項目（表示名・1日の目標・利用規約・プライバシー）
-- レッスンが「準備中です」の表示にならないか
-- iPadでの表示（iPad対応ONのため、iPadのスクリーンショットも必要）
-5. Product > Archive → Distribute（バージョン 1.0 / ビルド 1、Bundle ID `com.fumiakiMogi777.pythonsta`）
+## このブランチで入れたこと
 
-## 本人の作業として残っているもの
-- GiveTeX の /apps/pythonsta/ ページの公開（案は別ブランチ。公開しないと設定の2つのリンクが開けない）
-- App Store Connect 登録・スクリーンショット（iPhone/iPad）
-- アイコンは仮
-- Appのプライバシー：データ収集なし
+- 本番アプリアイコン（1024×1024 RGB、アルファなし）
+- デプロイターゲットを iOS 17.0 に変更
+- コードブロックのシンタックスハイライトとコントラスト改善
+- 今日の目標・連続学習・コース進捗のリング表示
+- クイズの触覚フィードバック、セッション進捗バー、正誤アニメーション
+- 空状態・全レッスン完了状態の整理
+- iPhone / iPad で読みやすい最大幅
+- 動かないボタン、仮ログイン、偽ランキング、近日公開 IAP、プレースホルダー画像の削除
+- 学習進捗の UserDefaults 保存と iCloud Key-Value 同期
+- サポート / プライバシーポリシーを公開中の GiveTex URL へ接続
+- 商標表記（Python Software Foundation 非提携）
+
+## Xcode でのビルド手順
+
+1. Mac でリポジトリを取得し、このブランチをチェックアウトする。
+   ```bash
+   git fetch origin
+   git checkout cursor/app-store-quality-up-5abf
+   open pythonsta.xcodeproj
+   ```
+2. Signing & Capabilities で Team を確認する。
+3. **iCloud** Capability を追加し、**Key-Value Storage のみ** をオンにする（CloudKit は不要）。
+   - Entitlements ファイル `pythonsta.entitlements` はリポジトリに含めてある。
+   - シミュレーターでは iCloud KVS は動かない。同期確認は同一 Apple ID の実機で行う。
+4. 実機またはシミュレータで起動し、次を確認する。
+   - オンボーディング → ホーム → レッスン → 結果 → 次のレッスン
+   - Course 0 と Course 1 の両方がホームに出ること
+   - 復習・ブックマーク・ジェムでのハート回復
+   - 設定の表示名、1日の目標、サポート、プライバシーポリシー
+   - 画面に `[Pyro Mascot]` などの仮ラベルが残っていないこと
+   - iPad で本文が横に伸びすぎないこと
+5. Product > Archive → Distribute App
+   - Version 1.0 / Build 1
+   - Bundle ID `com.fumiakiMogi777.pythonsta`
+   - 暗号化: 標準の非免除暗号化なし（`ITSAppUsesNonExemptEncryption = NO`）
+
+## 本人作業として残っているもの
+
+- Apple Developer で App ID に iCloud Key-Value Storage を有効化
+- プライバシーポリシーページへ、iCloud 同期の一文を追記（現行ページは端末内保存のみ記載）
+- App Store Connect 登録、スクリーンショット（iPhone / iPad）
+- `AppStore_Metadata.md` の文言を Connect に転記
+- App のプライバシー: データ収集なし
+- 必要なら輸出コンプライアンス質問への回答（非免除暗号化なし）
+
+## 審査メモの要点
+
+- ログイン不要
+- 広告なし、リアルマネー課金なし
+- ジェムショップは学習で得たジェムによるハート回復のみ
+- サポート: https://www.givetex.org/apps/pythonsta/support/
+- プライバシー: https://www.givetex.org/apps/pythonsta/privacy/

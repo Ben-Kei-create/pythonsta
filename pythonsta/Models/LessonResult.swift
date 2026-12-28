@@ -21,6 +21,7 @@ struct LessonResult {
     let encouragementMessage: String
     let unlockedAchievement: UnlockedAchievement?
     let dailyGoalCelebration: DailyGoalCelebration?
+    var elapsedSeconds: Int = 0
 
     var levelProgressFraction: Double {
         guard levelMaxXP > 0 else { return 0 }
@@ -65,7 +66,8 @@ struct LessonResult {
             successTitle: successTitle,
             encouragementMessage: encouragementMessage,
             unlockedAchievement: unlockedAchievement,
-            dailyGoalCelebration: dailyGoalCelebration
+            dailyGoalCelebration: dailyGoalCelebration,
+            elapsedSeconds: elapsedSeconds
         )
     }
 
@@ -85,7 +87,27 @@ struct LessonResult {
             successTitle: successTitle,
             encouragementMessage: encouragementMessage,
             unlockedAchievement: unlockedAchievement,
-            dailyGoalCelebration: dailyGoalCelebration
+            dailyGoalCelebration: dailyGoalCelebration,
+            elapsedSeconds: elapsedSeconds
+        )
+    }
+
+    func withLevel(currentLevel: Int, currentXP: Int, levelMaxXP: Int) -> LessonResult {
+        LessonResult(
+            xpEarned: xpEarned,
+            gemsEarned: gemsEarned,
+            streakDelta: streakDelta,
+            accuracyPercent: accuracyPercent,
+            elapsedTime: elapsedTime,
+            comboCount: comboCount,
+            currentLevel: currentLevel,
+            currentXP: currentXP,
+            levelMaxXP: levelMaxXP,
+            successTitle: successTitle,
+            encouragementMessage: encouragementMessage,
+            unlockedAchievement: unlockedAchievement,
+            dailyGoalCelebration: dailyGoalCelebration,
+            elapsedSeconds: elapsedSeconds
         )
     }
 

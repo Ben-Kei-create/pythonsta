@@ -50,6 +50,11 @@ struct BookmarkView: View {
 
     private var question: Question { questions[currentQuestionIndex] }
 
+    private var sessionProgress: Double {
+        let answered = Double(currentQuestionIndex) + ((answerState.isSubmitted || fillSubmitted) ? 1 : 0)
+        return answered / Double(max(questions.count, 1))
+    }
+
     private var isConfirmEnabled: Bool {
         if question.type == .fillInBlank {
             return !fillAnswer.trimmingCharacters(in: .whitespaces).isEmpty && !fillSubmitted
@@ -83,6 +88,8 @@ struct BookmarkView: View {
                     hearts: appState.progress.hearts,
                     currentQuestion: currentQuestionIndex + 1,
                     totalQuestions: questions.count,
+                    sessionProgress: sessionProgress,
+                    showsHearts: false,
                     onBack: { appState.navigate(to: .home) }
                 )
                 .padding(.horizontal, 20)
@@ -112,6 +119,7 @@ struct BookmarkView: View {
                                 answerState: answerState,
                                 onSelect: { index in
                                     guard !answerState.isSubmitted else { return }
+                                    AppHaptics.select()
                                     withAnimation(.spring(response: 0.25, dampingFraction: 0.7)) {
                                         answerState = .selected(index)
                                     }
@@ -163,6 +171,8 @@ struct BookmarkView: View {
             guard !typed.isEmpty, !fillSubmitted else { return }
             isCorrect = typed.lowercased() == question.correctAnswer.lowercased()
             fillSubmitted = true
+            AppHaptics.confirm()
+            if isCorrect { AppHaptics.success() } else { AppHaptics.error() }
             // Heart-free, reward-free, queue-free: no loseHeart()/addXP()/
             // addQuestionToReview()/removeQuestionFromReview() here. Bookmark
             // status changes only via the explicit bookmark button.
@@ -173,6 +183,8 @@ struct BookmarkView: View {
             guard let selectedIndex = answerState.selectedIndex else { return }
             let selectedText = question.choices[selectedIndex]
             isCorrect = (selectedText == question.correctAnswer)
+            AppHaptics.confirm()
+            if isCorrect { AppHaptics.success() } else { AppHaptics.error() }
             // Heart-free, reward-free, queue-free — see note above.
             withAnimation { answerState = .submitted(selectedIndex) }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
@@ -212,29 +224,27 @@ struct BookmarkView: View {
     private func finishBookmarkPractice() {
         let total = questions.count
         let accuracy = total > 0 ? Int(Double(correctCount) / Double(total) * 100) : 0
-        let elapsed = formatElapsed(from: sessionStart)
+        let elapsedSeconds = Int(Date().timeIntervalSince(sessionStart))
+        let elapsed = String(format: "%d:%02d", elapsedSeconds / 60, elapsedSeconds % 60)
 
-        appState.currentResult = LessonResult(
-            xpEarned: 0,
-            gemsEarned: 0,
-            streakDelta: 0,
-            accuracyPercent: accuracy,
-            elapsedTime: elapsed,
-            comboCount: maxCombo,
-            currentLevel: appState.progress.currentLevel,
-            currentXP: appState.progress.levelCurrentXP,
-            levelMaxXP: appState.progress.currentLevelMaxXP,
-            successTitle: "保存問題の確認完了！",
-            encouragementMessage: "保存した問題をおさらいできたね！\n気になる問題はいつでも見返せるよ。",
-            unlockedAchievement: nil,
-            dailyGoalCelebration: nil
+        appState.finishBookmarkSession(
+            result: LessonResult(
+                xpEarned: 0,
+                gemsEarned: 0,
+                streakDelta: 0,
+                accuracyPercent: accuracy,
+                elapsedTime: elapsed,
+                comboCount: maxCombo,
+                currentLevel: appState.progress.currentLevel,
+                currentXP: appState.progress.levelCurrentXP,
+                levelMaxXP: appState.progress.currentLevelMaxXP,
+                successTitle: "保存問題の確認完了！",
+                encouragementMessage: "保存した問題をおさらいできたね！\n気になる問題はいつでも見返せるよ。",
+                unlockedAchievement: nil,
+                dailyGoalCelebration: nil,
+                elapsedSeconds: elapsedSeconds
+            )
         )
-        appState.navigate(to: .result)
-    }
-
-    private func formatElapsed(from start: Date) -> String {
-        let secs = Int(Date().timeIntervalSince(start))
-        return String(format: "%d:%02d", secs / 60, secs % 60)
     }
 }
 

@@ -55,6 +55,11 @@ struct ReviewView: View {
 
     private var question: Question { questions[currentQuestionIndex] }
 
+    private var sessionProgress: Double {
+        let answered = Double(currentQuestionIndex) + ((answerState.isSubmitted || fillSubmitted) ? 1 : 0)
+        return answered / Double(max(questions.count, 1))
+    }
+
     private var isConfirmEnabled: Bool {
         if question.type == .fillInBlank {
             return !fillAnswer.trimmingCharacters(in: .whitespaces).isEmpty && !fillSubmitted
@@ -88,6 +93,8 @@ struct ReviewView: View {
                     hearts: appState.progress.hearts,
                     currentQuestion: currentQuestionIndex + 1,
                     totalQuestions: questions.count,
+                    sessionProgress: sessionProgress,
+                    showsHearts: false,
                     onBack: { appState.navigate(to: .home) }
                 )
                 .padding(.horizontal, 20)
@@ -117,6 +124,7 @@ struct ReviewView: View {
                                 answerState: answerState,
                                 onSelect: { index in
                                     guard !answerState.isSubmitted else { return }
+                                    AppHaptics.select()
                                     withAnimation(.spring(response: 0.25, dampingFraction: 0.7)) {
                                         answerState = .selected(index)
                                     }
@@ -168,6 +176,8 @@ struct ReviewView: View {
             guard !typed.isEmpty, !fillSubmitted else { return }
             isCorrect = typed.lowercased() == question.correctAnswer.lowercased()
             fillSubmitted = true
+            AppHaptics.confirm()
+            if isCorrect { AppHaptics.success() } else { AppHaptics.error() }
             // Heart-free: no loseHeart() call here, unlike LessonView.
             if isCorrect {
                 appState.removeQuestionFromReview(question.id)
@@ -179,6 +189,8 @@ struct ReviewView: View {
             guard let selectedIndex = answerState.selectedIndex else { return }
             let selectedText = question.choices[selectedIndex]
             isCorrect = (selectedText == question.correctAnswer)
+            AppHaptics.confirm()
+            if isCorrect { AppHaptics.success() } else { AppHaptics.error() }
             // Heart-free: no loseHeart() call here, unlike LessonView.
             if isCorrect {
                 appState.removeQuestionFromReview(question.id)
@@ -222,38 +234,30 @@ struct ReviewView: View {
     // is intentionally not called), so streakDelta/gems are 0 and no
     // achievement/celebration is attached.
     private func finishReview() {
-        if earnedXP > 0 {
-            appState.addXP(earnedXP)
-        }
-
         let total = questions.count
         let accuracy = total > 0 ? Int(Double(correctCount) / Double(total) * 100) : 0
-        let elapsed = formatElapsed(from: sessionStart)
+        let elapsedSeconds = Int(Date().timeIntervalSince(sessionStart))
+        let elapsed = String(format: "%d:%02d", elapsedSeconds / 60, elapsedSeconds % 60)
 
-        // NOTE: addXP() above already applied the reward (and any level-up),
-        // so currentXP/currentLevel reflect the post-session state — mirrors
-        // the same minor display-timing note in LessonView.buildResult().
-        appState.currentResult = LessonResult(
-            xpEarned: earnedXP,
-            gemsEarned: 0,
-            streakDelta: 0,
-            accuracyPercent: accuracy,
-            elapsedTime: elapsed,
-            comboCount: maxCombo,
-            currentLevel: appState.progress.currentLevel,
-            currentXP: appState.progress.levelCurrentXP,
-            levelMaxXP: appState.progress.currentLevelMaxXP,
-            successTitle: "復習完了！",
-            encouragementMessage: "復習お疲れさま！\n苦手を1つずつ克服していこう。",
-            unlockedAchievement: nil,
-            dailyGoalCelebration: nil
+        appState.finishReviewSession(
+            result: LessonResult(
+                xpEarned: earnedXP,
+                gemsEarned: 0,
+                streakDelta: 0,
+                accuracyPercent: accuracy,
+                elapsedTime: elapsed,
+                comboCount: maxCombo,
+                currentLevel: appState.progress.currentLevel,
+                currentXP: appState.progress.levelCurrentXP,
+                levelMaxXP: appState.progress.currentLevelMaxXP,
+                successTitle: "復習完了！",
+                encouragementMessage: "復習お疲れさま！\n苦手を1つずつ克服していこう。",
+                unlockedAchievement: nil,
+                dailyGoalCelebration: nil,
+                elapsedSeconds: elapsedSeconds
+            ),
+            earnedXP: earnedXP
         )
-        appState.navigate(to: .result)
-    }
-
-    private func formatElapsed(from start: Date) -> String {
-        let secs = Int(Date().timeIntervalSince(start))
-        return String(format: "%d:%02d", secs / 60, secs % 60)
     }
 }
 
