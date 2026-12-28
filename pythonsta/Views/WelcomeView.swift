@@ -46,7 +46,7 @@ struct WelcomeView: View {
                     Spacer()
 
                     // Hero — ~35 % of screen height, floating
-                    MascotPlaceholder(size: geo.size.height * 0.35)
+                    MascotPlaceholder(size: min(geo.size.height * 0.28, 220))
                         .offset(y: mascotFloat ? -8 : 8)
                         .animation(
                             .easeInOut(duration: 2.2).repeatForever(autoreverses: true),
@@ -94,22 +94,20 @@ struct WelcomeView: View {
                             .clipShape(Capsule())
                             .shadow(color: Color(hex: "#B9F238").opacity(0.45), radius: 16, x: 0, y: 8)
                     }
-                    .frame(width: geo.size.width * 0.80)
+                    .frame(width: min(geo.size.width * 0.80, 420))
                     .opacity(appeared ? 1 : 0)
                     .scaleEffect(appeared ? 1 : 0.94)
                     .animation(.spring(response: 0.5, dampingFraction: 0.75).delay(0.55), value: appeared)
 
-                    // Secondary CTA
-                    Button("ログイン") {
-                        appState.navigateAfterWelcome()
-                    }
-                    .font(.system(size: 15, weight: .medium, design: .rounded))
-                    .foregroundColor(.white.opacity(0.90))
-                    .padding(.top, 20)
-                    .opacity(appeared ? 1 : 0)
-                    .animation(.easeOut(duration: 0.4).delay(0.65), value: appeared)
+                    Text(AppLinks.trademarkNotice)
+                        .font(.system(size: 11, weight: .regular, design: .rounded))
+                        .foregroundColor(.white.opacity(0.70))
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 28)
+                        .padding(.top, 18)
+                        .opacity(appeared ? 1 : 0)
 
-                    Spacer().frame(height: 52)
+                    Spacer().frame(height: 36)
                 }
             }
         }
@@ -130,8 +128,9 @@ private struct LogoArea: View {
                 Circle()
                     .fill(Color.white.opacity(0.12))
                     .frame(width: 44, height: 44)
-                Text("🐍")
-                    .font(.system(size: 22))
+                Image(systemName: "lizard.fill")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundColor(.pythonLime)
             }
 
             Text("PythonSta")

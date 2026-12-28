@@ -64,6 +64,7 @@ struct CollectionView: View {
 
                     Spacer().frame(height: 100)
                 }
+                .readableWidth()
             }
 
             AppTabBar(selectedIndex: 2) { index in
@@ -214,25 +215,9 @@ private struct AchievementGridCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            // Artwork placeholder — text only, no substitute graphics
-            ZStack {
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(
-                        item.isUnlocked
-                            ? Color.primaryPurple.opacity(0.08)
-                            : Color.appBackground
-                    )
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 80)
-                Text("[Achievement\nArtwork]")
-                    .font(.system(size: 9, weight: .medium, design: .rounded))
-                    .foregroundColor(
-                        item.isUnlocked
-                            ? Color.primaryPurple.opacity(0.4)
-                            : Color.textGray.opacity(0.3)
-                    )
-                    .multilineTextAlignment(.center)
-            }
+            AchievementGlyph(id: item.id, earned: item.isUnlocked, size: 64)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
 
             Text(item.title)
                 .font(.system(size: 13, weight: .bold, design: .rounded))
@@ -287,17 +272,11 @@ private struct AchievementGridCard: View {
 
 private struct AchievementEmptyStateView: View {
     var body: some View {
-        VStack(spacing: 12) {
-            Text("表示する実績がありません")
-                .font(.system(size: 15, weight: .semibold, design: .rounded))
-                .foregroundColor(.textDark)
-            Text("学習を続けて実績を解除しよう！")
-                .font(.system(size: 13, weight: .regular, design: .rounded))
-                .foregroundColor(.textGray)
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 40)
+        EmptyStateCard(
+            icon: "rosette",
+            title: "表示する実績がありません",
+            message: "学習を続けて実績を解除しよう！"
+        )
     }
 }
 

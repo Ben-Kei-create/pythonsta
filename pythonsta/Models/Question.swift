@@ -12,10 +12,8 @@ import Foundation
 //   .multipleChoice — fully supported (choice list with tap selection)
 //   .codeOutput     — fully supported (rendered identically to multipleChoice;
 //                     the code snippet appears in a CodeBlock above the choices)
-//   .fillInBlank    — DATA ONLY — rendered as multipleChoice in the current UI.
-//                     A dedicated text-field input view is planned for a future sprint.
-//                     Questions of this type must always supply a non-empty `choices`
-//                     array so they render correctly in the interim UI.
+//   .fillInBlank    — fully supported (text-field input; choices remain as hints
+//                     in the data model but the lesson UI uses typed answers).
 enum QuestionType {
     case multipleChoice
     case codeOutput

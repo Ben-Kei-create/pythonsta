@@ -2,25 +2,12 @@
 //  ShopView.swift
 //  pythonsta
 //
-//  Created by 茂木史明 on 2026/06/05.
-//
-//  LOCAL PURCHASES (gem-spending only; no StoreKit):
+//  LOCAL PURCHASES (gem-spending only; no StoreKit / IAP):
 //    • Heart Restore  — 30 gems  → restoreHeart(1),  max 5
 //    • Full Refill    — 120 gems → resetHearts(),     sets to 5
 //
-//  FUTURE ITEMS (visible but locked):
-//    • Streak Freeze, Pyro Skin, Color Theme — "近日公開" badge, no logic
-//    • Premium teaser card — no purchase logic
-//
-//  SAFETY INVARIANTS:
-//    • spendGems() guards gems >= cost before deducting (no negative gems)
-//    • restoreHeart() and resetHearts() cap hearts at 5 (no overflow)
-//    • Buttons disabled in UI when preconditions fail (UX + AppState both enforce)
-//
 
 import SwiftUI
-
-// MARK: - ShopView
 
 struct ShopView: View {
     @EnvironmentObject var appState: AppState
@@ -41,7 +28,6 @@ struct ShopView: View {
                     GemBalanceCard(gems: gems, hearts: hearts)
                         .padding(.horizontal, 20)
 
-                    // MARK: Hearts section
                     ShopSectionLabel(title: "ハート回復", icon: "heart.fill", color: .errorRed)
                         .padding(.horizontal, 20)
 
@@ -49,7 +35,10 @@ struct ShopView: View {
                         hearts: hearts,
                         gems: gems,
                         onBuy: {
-                            if appState.spendGems(30) { appState.restoreHeart() }
+                            if appState.spendGems(30) {
+                                appState.restoreHeart()
+                                AppHaptics.success()
+                            }
                         }
                     )
                     .padding(.horizontal, 20)
@@ -58,50 +47,30 @@ struct ShopView: View {
                         hearts: hearts,
                         gems: gems,
                         onBuy: {
-                            if appState.spendGems(120) { appState.resetHearts() }
+                            if appState.spendGems(120) {
+                                appState.resetHearts()
+                                AppHaptics.success()
+                            }
                         }
                     )
                     .padding(.horizontal, 20)
 
-                    // MARK: Coming-soon items
-                    ShopSectionLabel(title: "アイテム", icon: "bag.fill", color: .primaryPurple)
-                        .padding(.horizontal, 20)
-
-                    LockedItemCard(
-                        icon: "snowflake",
-                        iconColor: .appTeal,
-                        title: "ストリークフリーズ",
-                        description: "1日休んでも連続記録を維持する"
-                    )
+                    FloatingCard {
+                        EmptyStateCard(
+                            icon: "diamond",
+                            title: "ジェムはレッスンで貯まります",
+                            message: "問題に正解するとジェムが増えます。ハート回復以外の課金アイテムはありません。"
+                        )
+                    }
                     .padding(.horizontal, 20)
-
-                    LockedItemCard(
-                        icon: "wand.and.stars",
-                        iconColor: .primaryPurple,
-                        title: "Pyroスキン",
-                        description: "マスコットの見た目をカスタマイズ"
-                    )
-                    .padding(.horizontal, 20)
-
-                    LockedItemCard(
-                        icon: "paintpalette.fill",
-                        iconColor: .warmYellow,
-                        title: "カラーテーマ",
-                        description: "アプリの配色テーマを変更する"
-                    )
-                    .padding(.horizontal, 20)
-
-                    PremiumTeaserCard()
-                        .padding(.horizontal, 20)
 
                     Spacer().frame(height: 40)
                 }
+                .readableWidth()
             }
         }
     }
 }
-
-// MARK: - Header
 
 private struct ShopHeader: View {
     let onBack: () -> Void
@@ -128,8 +97,6 @@ private struct ShopHeader: View {
         }
     }
 }
-
-// MARK: - Gem Balance Card
 
 private struct GemBalanceCard: View {
     let gems: Int
@@ -175,8 +142,6 @@ private struct GemBalanceCard: View {
     }
 }
 
-// MARK: - Section Label
-
 private struct ShopSectionLabel: View {
     let title: String
     let icon: String
@@ -194,8 +159,6 @@ private struct ShopSectionLabel: View {
         }
     }
 }
-
-// MARK: - Heart Restore Card  (30 gems → +1 heart, max 5)
 
 private struct HeartRestoreCard: View {
     let hearts: Int
@@ -237,8 +200,6 @@ private struct HeartRestoreCard: View {
     }
 }
 
-// MARK: - Full Heart Refill Card  (120 gems → hearts = 5)
-
 private struct FullHeartRefillCard: View {
     let hearts: Int
     let gems: Int
@@ -279,8 +240,6 @@ private struct FullHeartRefillCard: View {
     }
 }
 
-// MARK: - Purchase Button (shared by both heart cards)
-
 private struct PurchaseButton: View {
     let cost: String
     let isEnabled: Bool
@@ -301,120 +260,6 @@ private struct PurchaseButton: View {
             .clipShape(Capsule())
         }
         .disabled(!isEnabled)
-    }
-}
-
-// MARK: - Locked Item Card
-
-private struct LockedItemCard: View {
-    let icon: String
-    let iconColor: Color
-    let title: String
-    let description: String
-
-    var body: some View {
-        FloatingCard {
-            HStack(spacing: 14) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 14)
-                        .fill(Color.textGray.opacity(0.08))
-                        .frame(width: 56, height: 56)
-                    Image(systemName: icon)
-                        .font(.system(size: 22, weight: .semibold))
-                        .foregroundColor(.textGray.opacity(0.40))
-                }
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title)
-                        .font(.system(size: 15, weight: .bold, design: .rounded))
-                        .foregroundColor(.textGray)
-                    Text(description)
-                        .font(.system(size: 12, weight: .regular, design: .rounded))
-                        .foregroundColor(.textGray.opacity(0.70))
-                        .lineLimit(2)
-                }
-
-                Spacer(minLength: 8)
-
-                Text("近日公開")
-                    .font(.system(size: 10, weight: .bold, design: .rounded))
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 5)
-                    .background(Color.textGray.opacity(0.35))
-                    .clipShape(Capsule())
-            }
-            .padding(16)
-        }
-        .opacity(0.70)
-    }
-}
-
-// MARK: - Premium Teaser Card
-
-private struct PremiumTeaserCard: View {
-    var body: some View {
-        ZStack(alignment: .topLeading) {
-            LinearGradient(
-                colors: [.primaryPurple, .deepPurple],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            .cornerRadius(20)
-            .shadow(color: Color.primaryPurple.opacity(0.35), radius: 16, x: 0, y: 6)
-
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 5) {
-                        HStack(spacing: 7) {
-                            Image(systemName: "crown.fill")
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundColor(.warmYellow)
-                            Text("Premium")
-                                .font(.system(size: 20, weight: .bold, design: .rounded))
-                                .foregroundColor(.white)
-                        }
-                        Text("制限なし、全機能を解放")
-                            .font(.system(size: 13, weight: .regular, design: .rounded))
-                            .foregroundColor(.white.opacity(0.72))
-                    }
-
-                    Spacer(minLength: 8)
-
-                    Text("近日公開")
-                        .font(.system(size: 10, weight: .bold, design: .rounded))
-                        .foregroundColor(.primaryPurple)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(Color.white)
-                        .clipShape(Capsule())
-                }
-
-                VStack(alignment: .leading, spacing: 8) {
-                    PremiumBenefitRow(text: "広告なし、学習に集中できる")
-                    PremiumBenefitRow(text: "ハートが無制限")
-                    PremiumBenefitRow(text: "ストリークフリーズ無制限")
-                    PremiumBenefitRow(text: "全スキン・テーマ解放")
-                }
-            }
-            .padding(20)
-        }
-    }
-}
-
-private struct PremiumBenefitRow: View {
-    let text: String
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundColor(.pythonLime)
-            Text(text)
-                .font(.system(size: 13, weight: .medium, design: .rounded))
-                .foregroundColor(.white.opacity(0.90))
-                .fixedSize(horizontal: false, vertical: true)
-        }
     }
 }
 

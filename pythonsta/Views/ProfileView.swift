@@ -25,7 +25,10 @@ struct ProfileView: View {
                         .padding(.horizontal, 20)
                         .padding(.top, 16)
 
-                    ProfileHeroCard(profile: profile)
+                    ProfileHeroCard(
+                        profile: profile,
+                        onEdit: { appState.navigate(to: .settings) }
+                    )
                         .padding(.horizontal, 20)
 
                     LifetimeStatsCard(
@@ -40,10 +43,14 @@ struct ProfileView: View {
                     ProfileLevelCard(profile: profile, animate: animateLevel)
                         .padding(.horizontal, 20)
 
-                    ProfileAchievementsSection(achievements: profile.achievements)
+                    ProfileAchievementsSection(
+                        achievements: profile.achievements,
+                        onSeeAll: { appState.navigate(to: .collection) }
+                    )
 
                     Spacer().frame(height: 100)
                 }
+                .readableWidth()
             }
 
             AppTabBar(selectedIndex: 3) { index in
@@ -93,6 +100,7 @@ private struct ProfileScreenHeader: View {
 
 private struct ProfileHeroCard: View {
     let profile: UserProfile
+    let onEdit: () -> Void
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -106,16 +114,7 @@ private struct ProfileHeroCard: View {
             VStack(alignment: .leading, spacing: 18) {
                 // Avatar row
                 HStack(alignment: .center, spacing: 16) {
-                    // Profile image placeholder — text only, no substitute artwork
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 16)
-                            .fill(Color.white.opacity(0.15))
-                            .frame(width: 72, height: 72)
-                        Text("[Profile\nImage]")
-                            .font(.system(size: 9, weight: .medium, design: .rounded))
-                            .foregroundColor(.white.opacity(0.55))
-                            .multilineTextAlignment(.center)
-                    }
+                    MascotBadge(size: 72, fill: Color.white.opacity(0.16), symbolColor: .pythonLime)
 
                     VStack(alignment: .leading, spacing: 5) {
                         Text(profile.displayName)
@@ -146,8 +145,8 @@ private struct ProfileHeroCard: View {
                 }
 
                 // Edit button
-                Button { } label: {
-                    Text("プロフィールを編集")
+                Button(action: onEdit) {
+                    Text("表示名と目標を変更")
                         .font(.system(size: 13, weight: .semibold, design: .rounded))
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
@@ -355,10 +354,9 @@ private struct ProfileLevelCard: View {
 
 private struct ProfileAchievementsSection: View {
     let achievements: [ProfileAchievement]
+    let onSeeAll: () -> Void
 
     var body: some View {
-        // The entire section is suppressed when there are no achievements.
-        // body is implicitly @ViewBuilder, so the if/else compiles cleanly.
         if achievements.isEmpty {
             EmptyView()
         } else {
@@ -368,7 +366,7 @@ private struct ProfileAchievementsSection: View {
                         .font(.system(size: 17, weight: .bold, design: .rounded))
                         .foregroundColor(.textDark)
                     Spacer()
-                    Button("すべて見る") { }
+                    Button("すべて見る", action: onSeeAll)
                         .font(.system(size: 13, weight: .medium, design: .rounded))
                         .foregroundColor(.primaryPurple)
                 }
@@ -393,24 +391,7 @@ private struct ProfileAchievementCard: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            // Artwork placeholder — text only, no substitute artwork
-            ZStack {
-                RoundedRectangle(cornerRadius: 14)
-                    .fill(
-                        item.isEarned
-                            ? Color.primaryPurple.opacity(0.08)
-                            : Color.textGray.opacity(0.06)
-                    )
-                    .frame(width: 72, height: 72)
-                Text("[Achievement\nArtwork]")
-                    .font(.system(size: 9, weight: .medium, design: .rounded))
-                    .foregroundColor(
-                        item.isEarned
-                            ? Color.primaryPurple.opacity(0.4)
-                            : Color.textGray.opacity(0.3)
-                    )
-                    .multilineTextAlignment(.center)
-            }
+            AchievementGlyph(id: item.id, earned: item.isEarned, size: 72)
 
             Text(item.title)
                 .font(.system(size: 12, weight: .bold, design: .rounded))

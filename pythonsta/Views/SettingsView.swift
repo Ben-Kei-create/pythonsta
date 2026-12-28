@@ -2,32 +2,20 @@
 //  SettingsView.swift
 //  pythonsta
 //
-//  Created by 茂木史明 on 2026/06/05.
-//
-//  REAL vs PLACEHOLDER:
-//    Real:        Account info display (from AppState.userProfile)
-//                 Daily goal display (hardcoded 10 questions)
-//                 DEBUG reset progress (calls AppState.resetAllProgress())
-//    1.0 申請準備で、動かない仮の項目（通知・効果音・触覚・購入を復元）は外した。
-//    利用規約・プライバシーポリシーは GiveTeX のページを開く。
+//  Real settings only: display name, daily goal, support, privacy, about.
 //
 
 import SwiftUI
 
-// MARK: - SettingsView
-
 struct SettingsView: View {
     @EnvironmentObject var appState: AppState
-
     @Environment(\.openURL) private var openURL
 
-    // GiveTeX 上のアプリページ（公開前に本人確認が必要）
-    private static let termsURL   = URL(string: "https://www.givetex.org/apps/pythonsta/support/")!
-    private static let privacyURL = URL(string: "https://www.givetex.org/apps/pythonsta/privacy/")!
+    @State private var showResetAlert = false
+    @State private var draftName: String = ""
+    @State private var draftGoal: Int = 10
 
-    @State private var showResetAlert  = false
-
-    private var profile: UserProfile { appState.userProfile }
+    private let goalChoices = [5, 10, 15, 20]
 
     var body: some View {
         ZStack {
@@ -39,46 +27,65 @@ struct SettingsView: View {
                         .padding(.horizontal, 20)
                         .padding(.top, 16)
 
-                    // ── Account ─────────────────────────────────────────
                     SettingsSectionLabel(title: "アカウント")
                         .padding(.horizontal, 20)
 
                     FloatingCard {
-                        VStack(spacing: 0) {
-                            SettingsInfoRow(
-                                icon: "person.fill",
-                                iconColor: .primaryPurple,
-                                label: "表示名",
-                                value: profile.displayName
-                            )
-                            SettingsDivider()
-                            SettingsInfoRow(
-                                icon: "at",
-                                iconColor: .textGray,
-                                label: "ユーザー名",
-                                value: profile.username
-                            )
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("表示名")
+                                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                                .foregroundColor(.textGray)
+                            TextField("学習者", text: $draftName)
+                                .font(.system(size: 16, weight: .semibold, design: .rounded))
+                                .textInputAutocapitalization(.never)
+                                .padding(12)
+                                .background(Color.appBackground)
+                                .cornerRadius(12)
+                            Button("表示名を保存") {
+                                appState.updateDisplayName(draftName)
+                                draftName = appState.progress.displayName
+                                AppHaptics.success()
+                            }
+                            .font(.system(size: 14, weight: .bold, design: .rounded))
+                            .foregroundColor(.primaryPurple)
                         }
+                        .padding(16)
                     }
                     .padding(.horizontal, 20)
 
-                    // ── Learning ─────────────────────────────────────────
                     SettingsSectionLabel(title: "学習設定")
                         .padding(.horizontal, 20)
 
                     FloatingCard {
-                        VStack(spacing: 0) {
-                            SettingsInfoRow(
-                                icon: "target",
-                                iconColor: .snakeGreen,
-                                label: "1日の目標",
-                                value: "\(appState.progress.dailyGoal)問"
-                            )
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("1日の目標")
+                                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                                .foregroundColor(.textGray)
+                            HStack(spacing: 8) {
+                                ForEach(goalChoices, id: \.self) { goal in
+                                    Button {
+                                        draftGoal = goal
+                                        appState.updateDailyGoal(goal)
+                                        AppHaptics.select()
+                                    } label: {
+                                        Text("\(goal)問")
+                                            .font(.system(size: 14, weight: .bold, design: .rounded))
+                                            .foregroundColor(draftGoal == goal ? .white : .textDark)
+                                            .frame(maxWidth: .infinity)
+                                            .frame(height: 40)
+                                            .background(draftGoal == goal ? Color.primaryPurple : Color.appBackground)
+                                            .clipShape(Capsule())
+                                    }
+                                }
+                            }
+                            Text("目標は目安です。達成後も学習を続けられます。")
+                                .font(.system(size: 12, weight: .regular, design: .rounded))
+                                .foregroundColor(.textGray)
                         }
+                        .padding(16)
                     }
                     .padding(.horizontal, 20)
 
-                    // ── Developer (DEBUG only) ───────────────────────────
                     #if DEBUG
                     SettingsSectionLabel(title: "開発者")
                         .padding(.horizontal, 20)
@@ -93,32 +100,54 @@ struct SettingsView: View {
                     .padding(.horizontal, 20)
                     #endif
 
-                    // ── Legal ────────────────────────────────────────────
-                    SettingsSectionLabel(title: "法的情報")
+                    SettingsSectionLabel(title: "サポート")
                         .padding(.horizontal, 20)
 
                     FloatingCard {
                         VStack(spacing: 0) {
                             SettingsActionRow(
-                                icon: "doc.text.fill",
-                                iconColor: .textGray,
-                                label: "利用規約",
-                                action: { openURL(Self.termsURL) }
+                                icon: "questionmark.circle.fill",
+                                iconColor: .primaryPurple,
+                                label: "サポート",
+                                action: { openURL(AppLinks.support) }
                             )
                             SettingsDivider()
                             SettingsActionRow(
                                 icon: "hand.raised.fill",
                                 iconColor: .textGray,
                                 label: "プライバシーポリシー",
-                                action: { openURL(Self.privacyURL) }
+                                action: { openURL(AppLinks.privacy) }
+                            )
+                            SettingsDivider()
+                            SettingsActionRow(
+                                icon: "info.circle.fill",
+                                iconColor: .snakeGreen,
+                                label: "アプリについて",
+                                action: { openURL(AppLinks.home) }
                             )
                         }
                     }
                     .padding(.horizontal, 20)
 
+                    Text(AppLinks.trademarkNotice)
+                        .font(.system(size: 11, weight: .regular, design: .rounded))
+                        .foregroundColor(.textGray)
+                        .multilineTextAlignment(.leading)
+                        .padding(.horizontal, 24)
+
+                    Text("学習記録は端末内に保存され、同じ Apple ID の iCloud キーバリュー領域へ同期されることがあります。開発者のサーバーへは送信しません。")
+                        .font(.system(size: 11, weight: .regular, design: .rounded))
+                        .foregroundColor(.textGray)
+                        .padding(.horizontal, 24)
+
                     Spacer().frame(height: 40)
                 }
+                .readableWidth()
             }
+        }
+        .onAppear {
+            draftName = appState.progress.displayName
+            draftGoal = appState.progress.dailyGoal
         }
         #if DEBUG
         .alert("進捗をリセット", isPresented: $showResetAlert) {
@@ -132,8 +161,6 @@ struct SettingsView: View {
         #endif
     }
 }
-
-// MARK: - Header
 
 private struct SettingsHeader: View {
     let onBack: () -> Void
@@ -161,8 +188,6 @@ private struct SettingsHeader: View {
     }
 }
 
-// MARK: - Section Label
-
 private struct SettingsSectionLabel: View {
     let title: String
 
@@ -171,13 +196,10 @@ private struct SettingsSectionLabel: View {
             Text(title)
                 .font(.system(size: 13, weight: .semibold, design: .rounded))
                 .foregroundColor(.textGray)
-                .textCase(.uppercase)
             Spacer()
         }
     }
 }
-
-// MARK: - Divider
 
 private struct SettingsDivider: View {
     var body: some View {
@@ -188,73 +210,10 @@ private struct SettingsDivider: View {
     }
 }
 
-// MARK: - Info Row (label + static value)
-
-private struct SettingsInfoRow: View {
-    let icon: String
-    let iconColor: Color
-    let label: String
-    let value: String
-
-    var body: some View {
-        HStack(spacing: 12) {
-            SettingsIcon(name: icon, color: iconColor)
-            Text(label)
-                .font(.system(size: 15, weight: .regular, design: .rounded))
-                .foregroundColor(.textDark)
-            Spacer(minLength: 8)
-            Text(value)
-                .font(.system(size: 15, weight: .regular, design: .rounded))
-                .foregroundColor(.textGray)
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
-    }
-}
-
-// MARK: - Toggle Row
-
-private struct SettingsToggleRow: View {
-    let icon: String
-    let iconColor: Color
-    let label: String
-    var note: String? = nil
-    @Binding var isOn: Bool
-
-    var body: some View {
-        HStack(spacing: 12) {
-            SettingsIcon(name: icon, color: iconColor)
-            Text(label)
-                .font(.system(size: 15, weight: .regular, design: .rounded))
-                .foregroundColor(.textDark)
-            if let note {
-                Text(note)
-                    .font(.system(size: 11, weight: .medium, design: .rounded))
-                    .foregroundColor(.textGray)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(Color.appBackground)
-                    .clipShape(Capsule())
-            }
-            Spacer(minLength: 8)
-            Toggle("", isOn: $isOn)
-                .labelsHidden()
-                .tint(.primaryPurple)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-    }
-}
-
-// MARK: - Action Row (tappable, chevron)
-
 private struct SettingsActionRow: View {
     let icon: String
     let iconColor: Color
     let label: String
-    var note: String? = nil
     let action: () -> Void
 
     var body: some View {
@@ -264,15 +223,6 @@ private struct SettingsActionRow: View {
                 Text(label)
                     .font(.system(size: 15, weight: .regular, design: .rounded))
                     .foregroundColor(.textDark)
-                if let note {
-                    Text(note)
-                        .font(.system(size: 11, weight: .medium, design: .rounded))
-                        .foregroundColor(.textGray)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(Color.appBackground)
-                        .clipShape(Capsule())
-                }
                 Spacer(minLength: 8)
                 Image(systemName: "chevron.right")
                     .font(.system(size: 12, weight: .semibold))
@@ -284,8 +234,6 @@ private struct SettingsActionRow: View {
         .buttonStyle(PlainButtonStyle())
     }
 }
-
-// MARK: - Destructive Row
 
 private struct SettingsDestructiveRow: View {
     let icon: String
@@ -307,8 +255,6 @@ private struct SettingsDestructiveRow: View {
         .buttonStyle(PlainButtonStyle())
     }
 }
-
-// MARK: - Icon chip (shared)
 
 private struct SettingsIcon: View {
     let name: String

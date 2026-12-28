@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 // MARK: - Answer state
 
@@ -51,6 +52,11 @@ struct LessonView: View {
     // Safe only after the empty-questions guard in `body` passes.
     private var question: Question { lesson.questions[currentQuestionIndex] }
 
+    private var sessionProgress: Double {
+        let answered = Double(currentQuestionIndex) + ((answerState.isSubmitted || fillSubmitted) ? 1 : 0)
+        return answered / Double(max(lesson.questions.count, 1))
+    }
+
     private var isConfirmEnabled: Bool {
         if question.type == .fillInBlank {
             return !fillAnswer.trimmingCharacters(in: .whitespaces).isEmpty && !fillSubmitted
@@ -81,6 +87,8 @@ struct LessonView: View {
                     hearts: appState.progress.hearts,
                     currentQuestion: currentQuestionIndex + 1,
                     totalQuestions: lesson.questions.count,
+                    sessionProgress: sessionProgress,
+                    showsHearts: true,
                     onBack: { appState.navigate(to: .home) }
                 )
                 .padding(.horizontal, 20)
@@ -110,6 +118,7 @@ struct LessonView: View {
                                 answerState: answerState,
                                 onSelect: { index in
                                     guard !answerState.isSubmitted else { return }
+                                    AppHaptics.select()
                                     withAnimation(.spring(response: 0.25, dampingFraction: 0.7)) {
                                         answerState = .selected(index)
                                     }
@@ -120,6 +129,7 @@ struct LessonView: View {
 
                         Spacer().frame(height: 100)
                     }
+                    .readableWidth()
                 }
 
                 Spacer(minLength: 0)
@@ -186,6 +196,8 @@ struct LessonView: View {
             guard !typed.isEmpty, !fillSubmitted else { return }
             isCorrect = typed.lowercased() == question.correctAnswer.lowercased()
             fillSubmitted = true
+            AppHaptics.confirm()
+            if isCorrect { AppHaptics.success() } else { AppHaptics.error() }
             if !isCorrect {
                 appState.loseHeart()
                 appState.addQuestionToReview(question.id)
@@ -201,6 +213,8 @@ struct LessonView: View {
             guard let selectedIndex = answerState.selectedIndex else { return }
             let selectedText = question.choices[selectedIndex]
             isCorrect = (selectedText == question.correctAnswer)
+            AppHaptics.confirm()
+            if isCorrect { AppHaptics.success() } else { AppHaptics.error() }
             if !isCorrect {
                 appState.loseHeart()
                 appState.addQuestionToReview(question.id)
@@ -245,7 +259,8 @@ struct LessonView: View {
     private func buildResult() -> LessonResult {
         let total = lesson.questions.count
         let accuracy = total > 0 ? Int(Double(correctCount) / Double(total) * 100) : 0
-        let elapsed = formatElapsed(from: sessionStart)
+        let elapsedSeconds = Int(Date().timeIntervalSince(sessionStart))
+        let elapsed = formatElapsed(seconds: elapsedSeconds)
         let title = accuracy >= 80 ? "レッスンクリア！" : "レッスン完了！"
         let message = accuracy >= 80
             ? "すごい！よく頑張ったね！\n次のレッスンも挑戦しよう。"
@@ -267,13 +282,13 @@ struct LessonView: View {
             successTitle: title,
             encouragementMessage: message,
             unlockedAchievement: nil,
-            dailyGoalCelebration: nil
+            dailyGoalCelebration: nil,
+            elapsedSeconds: elapsedSeconds
         )
     }
 
-    private func formatElapsed(from start: Date) -> String {
-        let secs = Int(Date().timeIntervalSince(start))
-        return String(format: "%d:%02d", secs / 60, secs % 60)
+    private func formatElapsed(seconds: Int) -> String {
+        String(format: "%d:%02d", seconds / 60, seconds % 60)
     }
 }
 
@@ -283,7 +298,14 @@ struct LessonTopBar: View {
     let hearts: Int
     let currentQuestion: Int
     let totalQuestions: Int
+    var sessionProgress: Double? = nil
+    var showsHearts: Bool = true
     let onBack: () -> Void
+
+    private var barValue: Double {
+        if let sessionProgress { return sessionProgress }
+        return Double(currentQuestion - 1) / Double(max(totalQuestions, 1))
+    }
 
     var body: some View {
         HStack(spacing: 14) {
@@ -298,6 +320,7 @@ struct LessonTopBar: View {
                         .foregroundColor(.textDark)
                 }
             }
+            .accessibilityLabel("戻る")
 
             VStack(spacing: 6) {
                 HStack {
@@ -305,15 +328,20 @@ struct LessonTopBar: View {
                         .font(.system(size: 12, weight: .semibold, design: .rounded))
                         .foregroundColor(.textGray)
                     Spacer()
+                    Text("\(Int((barValue * 100).rounded()))%")
+                        .font(.system(size: 12, weight: .semibold, design: .rounded))
+                        .foregroundColor(.primaryPurple)
                 }
                 RoundedProgressBar(
-                    value: Double(currentQuestion - 1) / Double(max(totalQuestions, 1)),
+                    value: barValue,
                     color: .primaryPurple,
-                    height: 8
+                    height: 10
                 )
             }
 
-            HeartRow(count: hearts)
+            if showsHearts {
+                HeartRow(count: hearts)
+            }
         }
     }
 }
@@ -374,62 +402,13 @@ struct LessonCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
 
                 if let snippet = question.codeSnippet {
-                    CodeBlock(code: snippet)
-                } else {
-                    LessonIllustrationPlaceholder()
+                    PythonCodeBlock(code: snippet)
                 }
             }
             .padding(22)
         }
         .padding(.horizontal, 20)
         .padding(.top, 12)
-    }
-}
-
-private struct LessonIllustrationPlaceholder: View {
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 16)
-                .fill(Color.primaryPurple.opacity(0.06))
-                .frame(height: 100)
-            Text("[Lesson Illustration]")
-                .font(.system(size: 12, weight: .medium, design: .rounded))
-                .foregroundColor(.textGray.opacity(0.6))
-        }
-    }
-}
-
-private struct CodeBlock: View {
-    let code: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            // Title strip
-            HStack(spacing: 6) {
-                ForEach([Color.errorRed, Color.warmYellow, Color.successGreen], id: \.self) { c in
-                    Circle().fill(c).frame(width: 8, height: 8)
-                }
-                Spacer()
-                Text("example.py")
-                    .font(.system(size: 10, weight: .medium, design: .monospaced))
-                    .foregroundColor(.textGray.opacity(0.5))
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 9)
-            .background(Color(hex: "#141B2A"))
-            .cornerRadius(12, corners: [.topLeft, .topRight])
-
-            // Code body
-            Text(code)
-                .font(.system(size: 14, weight: .regular, design: .monospaced))
-                .foregroundColor(.white.opacity(0.9))
-                .lineSpacing(4)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 14)
-                .background(Color.textDark)
-                .cornerRadius(12, corners: [.bottomLeft, .bottomRight])
-        }
     }
 }
 
@@ -753,15 +732,7 @@ private struct CorrectContent: View {
 
                 Spacer()
 
-                ZStack {
-                    RoundedRectangle(cornerRadius: 12)
-                        .fill(Color.white.opacity(0.15))
-                        .frame(width: 64, height: 64)
-                    Text("[Pyro\nMascot]")
-                        .font(.system(size: 9, weight: .medium, design: .rounded))
-                        .foregroundColor(.white.opacity(0.7))
-                        .multilineTextAlignment(.center)
-                }
+                MascotBadge(size: 64, fill: Color.white.opacity(0.18), symbolColor: .white)
             }
 
             Button(action: onNext) {
@@ -817,19 +788,11 @@ private struct WrongContent: View {
 
                 Spacer()
 
-                ZStack {
-                    RoundedRectangle(cornerRadius: 12)
-                        .fill(Color.white.opacity(0.15))
-                        .frame(width: 64, height: 64)
-                    Text("[Pyro\nMascot]")
-                        .font(.system(size: 9, weight: .medium, design: .rounded))
-                        .foregroundColor(.white.opacity(0.7))
-                        .multilineTextAlignment(.center)
-                }
+                MascotBadge(size: 64, fill: Color.white.opacity(0.18), symbolColor: .white)
             }
 
             Button(action: onNext) {
-                Text("やり直す")
+                Text("つぎへ →")
                     .font(.system(size: 17, weight: .bold, design: .rounded))
                     .foregroundColor(Color(hex: "#E8455A"))
                     .frame(maxWidth: .infinity)
@@ -857,15 +820,7 @@ private struct NoHeartsSheet: View {
                 .padding(.top, 16)
                 .padding(.bottom, 28)
 
-            ZStack {
-                RoundedRectangle(cornerRadius: 16)
-                    .fill(Color.errorRed.opacity(0.1))
-                    .frame(width: 96, height: 96)
-                Text("[Pyro\nMascot]")
-                    .font(.system(size: 10, weight: .medium, design: .rounded))
-                    .foregroundColor(.errorRed.opacity(0.5))
-                    .multilineTextAlignment(.center)
-            }
+            MascotBadge(size: 96, fill: Color.errorRed.opacity(0.1), symbolColor: .errorRed)
 
             VStack(spacing: 8) {
                 Text("ハートがなくなった！")
@@ -939,25 +894,15 @@ struct LessonUnavailableFallback: View {
     var body: some View {
         ZStack {
             Color.appBackground.ignoresSafeArea()
-            VStack(spacing: 24) {
-                Image(systemName: "exclamationmark.circle")
-                    .font(.system(size: 48, weight: .light))
-                    .foregroundColor(.textGray.opacity(0.5))
-                Text(message)
-                    .font(.system(size: 18, weight: .semibold, design: .rounded))
-                    .foregroundColor(.textDark)
-                Button(action: onBack) {
-                    Text("ホームに戻る")
-                        .font(.system(size: 16, weight: .bold, design: .rounded))
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 56)
-                        .background(Color.primaryPurple)
-                        .clipShape(Capsule())
-                }
-                .padding(.horizontal, 40)
-            }
+            EmptyStateCard(
+                icon: "tray",
+                title: message,
+                message: "ホームに戻って、別の学習を続けられます。",
+                actionTitle: "ホームに戻る",
+                action: onBack
+            )
             .padding(24)
+            .readableWidth()
         }
     }
 }
